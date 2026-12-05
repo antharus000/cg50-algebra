@@ -2,7 +2,9 @@
 #include "expr.h"
 #include "ident.h"
 #include "mathx.h"
+#include "matrix.h"
 #include "rational.h"
+#include "solve.h"
 
 /* ---- small text builder (no libc) ------------------------------------------------------ */
 
@@ -1202,12 +1204,573 @@ static void op_algebra(calc_result *r, int op, eref f)
         step_s(r, "Combine over a common denominator and cancel.");
 }
 
+/* ---- equations, roots, matrices -------------------------------------------------------- */
+
+#define parse_equation ex_parse_eq
+
+static int letter_of(const char *s)
+{
+    int i;
+    for (i = 0; s != 0 && s[i] != '\0'; i++) {
+        if (s[i] >= 'a' && s[i] <= 'z')
+            return s[i] == 'e' ? 0 : s[i];
+        if (s[i] >= 'A' && s[i] <= 'Z')
+            return s[i] == 'E' ? 0 : s[i] + 32;
+    }
+    return 0;
+}
+
+static void lb_root_value(lb *b, const root *a)
+{
+    if (!finite(a->re) || !finite(a->im)) {
+        lb_s(b, "?");
+        return;
+    }
+    lb_d(b, a->re);
+}
+
+/* One line per root (a complex pair on one line with +-), exact where there is an exact form. */
+static void print_roots(calc_result *r, const char *var, const rootlist *rl)
+{
+    int i;
+    for (i = 0; i < rl->n; i++) {
+        const root *a = &rl->r[i];
+        lb b;
+        int pair = i + 1 < rl->n && a->im < 0.0 && rl->r[i + 1].im == -a->im && rl->r[i + 1].re == a->re;
+        const root *show = pair ? &rl->r[i + 1] : a;
+
+        if (!new_line(r, &b))
+            return;
+        lb_s(&b, var);
+        if (a->re_e >= 0 && (show->im_e == 0 || show->im_e >= 0)) {
+            int complex_root = (show->im_e > 0) && (show->im != 0.0 || !finite(show->im));
+            lb_s(&b, " = ");
+            if (complex_root) {
+                if (!ex_is_zero(show->re_e)) {
+                    lb_e(&b, show->re_e);
+                    lb_s(&b, pair ? " +- " : (show->im > 0.0 ? " + " : " - "));
+                } else if (pair) {
+                    lb_s(&b, "+-");
+                }
+                {
+                    eref ie = show->im > 0.0 || pair ? show->im_e : ex_neg(show->im_e);
+                    int plain = ex_is_one(ie) || (ex_type(ie) == T_NUM && ex_q(ie) == 1);
+                    if (!ex_is_one(ie)) {
+                        if (!plain)
+                            lb_s(&b, "(");
+                        lb_e(&b, ie);
+                        if (!plain)
+                            lb_s(&b, ")");
+                    }
+                }
+                lb_s(&b, "i");
+            } else {
+                lb_e(&b, show->re_e);
+                if (finite(show->re) && !(ex_type(show->re_e) == T_NUM && ex_q(show->re_e) == 1)) {
+                    lb_s(&b, "  (~ ");
+                    lb_d(&b, show->re);
+                    lb_s(&b, ")");
+                }
+            }
+        } else {
+            lb_s(&b, " ~ ");
+            if (show->im != 0.0) {
+                lb_root_value(&b, show);
+                lb_s(&b, pair ? " +- " : (show->im > 0.0 ? " + " : " - "));
+                lb_d(&b, show->im < 0.0 ? -show->im : show->im);
+                lb_s(&b, "i");
+            } else {
+                lb_root_value(&b, show);
+            }
+        }
+        if (a->mult > 1) {
+            lb_s(&b, a->mult == 2 ? "  (double root)" : "  (repeated)");
+        }
+        if (pair)
+            i++;
+    }
+}
+
+/* Factor a polynomial in one parameter (swap it to x, factor, swap back); -1 if that does not work. */
+static eref factor_in_param(eref e, int letter)
+{
+    eref sw, f;
+    if (ex_uses_x(e) || letter == 0)
+        return -1;
+    sw = ex_replace(e, ex_param(letter), ex_x());
+    if (ex_error())
+        return -1;
+    f = ex_factor(sw);
+    if (ex_error()) {
+        ex_clear_error();
+        return -1;
+    }
+    f = ex_replace(f, ex_x(), ex_param(letter));
+    return ex_error() ? -1 : f;
+}
+
+static void op_roots(calc_result *r, const char *text, const char *pa)
+{
+    eref E = parse_equation(text);
+    int letter = letter_of(pa), cnt = 0;
+    rootlist rl;
+    char var[4];
+    int ok;
+    lb b;
+
+    if (ex_error()) {
+        fail_err(r);
+        return;
+    }
+    if (letter == 0) {
+        if (!ex_uses_x(E)) {
+            letter = first_param(E, &cnt);
+            if (letter == 0) {
+                fail_msg(r, "Nothing to solve for: use x or a letter");
+                return;
+            }
+        } else {
+            letter = 'x';
+        }
+    }
+    var[0] = (char)letter;
+    var[1] = '\0';
+    if (letter == 'x') {
+        ok = solve_roots(E, &rl);
+    } else {
+        ok = solve_for(E, letter, &rl);
+    }
+    if (ok) {
+        spoly sp;
+        if (letter == 'x' && sp_from_expr(E, &sp) && sp.deg >= 1) {
+            if (sp.deg >= 2) {
+                eref S = ex_tidy(ex_div(ex_neg(sp.c[sp.deg - 1]), sp.c[sp.deg]));
+                eref P = ex_tidy(ex_div((sp.deg % 2 == 0) ? sp.c[0] : ex_neg(sp.c[0]), sp.c[sp.deg]));
+                step_pre_e(r, "Sum of the roots = ", S);
+                step_pre_e(r, "Product of the roots = ", P);
+            }
+            step_s(r, "Rational roots by the rational root theorem, then the quadratic formula.");
+            if (sp.deg >= 3)
+                step_s(r, "Roots of an irreducible cubic or higher factor are numerical (~).");
+        }
+        if (new_line(r, &b)) {
+            lb_s(&b, rl.symbolic ? "Roots (in terms of the other letters):" : "Roots:");
+        }
+        print_roots(r, var, &rl);
+        return;
+    }
+    if (ex_error() && ex_error() != ERR_UNSUP) {
+        fail_err(r);
+        return;
+    }
+    ex_clear_error();
+    if (letter == 'x') {
+        /* not a polynomial: look for real roots in a window */
+        double roots[6];
+        int n, i;
+        ex_compile(E);
+        n = root_scan(-10.0, 10.0, roots, 5);
+        n = touch_roots(-10.0, 10.0, roots, n, 5);
+        if (n == 0) {
+            line_s(r, "No roots found in -10 to 10 (not a polynomial).");
+            return;
+        }
+        line_s(r, "Not a polynomial: real roots in -10 to 10");
+        for (i = 0; i < n; i++) {
+            ident id;
+            if (new_line(r, &b)) {
+                lb_s(&b, "x = ");
+                if (roots[i] != 0.0 && ident_find(roots[i], 9, &id)) {
+                    eref X = id_expr(&id);
+                    if (!ex_error()) {
+                        lb_e(&b, X);
+                        lb_s(&b, "  (~ ");
+                        lb_d(&b, roots[i]);
+                        lb_s(&b, ")");
+                    }
+                    ex_clear_error();
+                } else {
+                    lb_d(&b, roots[i]);
+                }
+            }
+        }
+        step_s(r, "Found by scanning for sign changes, then bisection.");
+        return;
+    }
+    fail_msg(r, "Cannot solve that for a letter (only polynomials of degree up to 2 symbolically)");
+}
+
+/* "k < -2 or k > 2" from a sign chart, for where the condition has the sign `want`. */
+static void chart_text(calc_result *r, const signchart *sc, int letter, int want)
+{
+    int i, any = 0;
+    lb b;
+    char name[2];
+    name[0] = (char)letter;
+    name[1] = '\0';
+    for (i = 0; i <= sc->n; i++) {
+        if (sc->sign[i] != want)
+            continue;
+        if (!new_line(r, &b))
+            return;
+        any = 1;
+        if (sc->n == 0) {
+            lb_s(&b, "true for every value of ");
+            lb_s(&b, name);
+            continue;
+        }
+        if (i > 0) {
+            if (sc->exact[i - 1] >= 0)
+                lb_e(&b, sc->exact[i - 1]);
+            else
+                lb_d(&b, sc->val[i - 1]);
+            lb_s(&b, " < ");
+        }
+        lb_s(&b, name);
+        if (i < sc->n) {
+            lb_s(&b, " < ");
+            if (sc->exact[i] >= 0)
+                lb_e(&b, sc->exact[i]);
+            else
+                lb_d(&b, sc->val[i]);
+        }
+        if (i == 0 || i == sc->n) {
+            /* a half line reads better as k < r or k > r */
+            b.len = 0;
+            b.buf[0] = '\0';
+            lb_s(&b, name);
+            lb_s(&b, i == 0 ? " < " : " > ");
+            if (i == 0) {
+                if (sc->exact[0] >= 0)
+                    lb_e(&b, sc->exact[0]);
+                else
+                    lb_d(&b, sc->val[0]);
+            } else {
+                if (sc->exact[sc->n - 1] >= 0)
+                    lb_e(&b, sc->exact[sc->n - 1]);
+                else
+                    lb_d(&b, sc->val[sc->n - 1]);
+            }
+        }
+        if (i < sc->n || i == 0)
+            ;
+    }
+    if (!any)
+        line_s(r, "no value works");
+}
+
+static void op_related(calc_result *r, const char *text, const char *pa, const char *pb, int type)
+{
+    eref p = parse_equation(text), value = 0, cond, fc;
+    int letter, cnt = 0, i;
+    const char *why = "";
+    lb b;
+
+    if (ex_error()) {
+        fail_err(r);
+        return;
+    }
+    if (pa != 0 && pa[0] != '\0') {
+        value = ex_parse(pa);
+        if (ex_error()) {
+            fail_err(r);
+            return;
+        }
+    }
+    if (type < 1 || type > REL_COUNT) {
+        fail_msg(r, "Pick a relation, 1 to 13 (LEFT and RIGHT change it)");
+        return;
+    }
+    if (!rel_condition(p, type, value, &cond, &why)) {
+        if (ex_error())
+            fail_err(r);
+        else
+            fail_msg(r, why);
+        return;
+    }
+    if (new_line(r, &b)) {
+        lb_s(&b, "Roots: ");
+        lb_s(&b, rel_describe(type));
+    }
+    if (new_line(r, &b)) {
+        lb_s(&b, type == 7 || type == 8 ? "Discriminant: " : "Condition: ");
+        lb_e(&b, cond);
+        if (type != 7 && type != 8)
+            lb_s(&b, " = 0");
+    }
+    letter = letter_of(pb);
+    if (letter == 0)
+        letter = first_param(cond, &cnt);
+    fc = type == 7 || type == 8 ? -1 : factor_in_param(cond, letter);
+    if (fc >= 0 && fc != cond) {
+        if (new_line(r, &b)) {
+            lb_s(&b, "          = ");
+            lb_e(&b, fc);
+            lb_s(&b, " = 0");
+        }
+    }
+    if (cond == 0) {
+        line_s(r, "This holds for every value of the letters.");
+        return;
+    }
+    if (letter == 0) {
+        line_s(r, ex_type(cond) == T_NUM ? "This never holds." : "No letter to solve for.");
+        return;
+    }
+    if (type == 7 || type == 8) {
+        signchart sc;
+        if (!sign_chart(cond, letter, &sc)) {
+            fail_msg(r, "Needs a discriminant with numbers and one unknown letter");
+            return;
+        }
+        {
+            char name[2];
+            name[0] = (char)letter;
+            name[1] = '\0';
+            if (new_line(r, &b)) {
+                lb_s(&b, type == 7 ? "Two distinct real roots when:" : "No real roots when:");
+            }
+            chart_text(r, &sc, letter, type == 7 ? 1 : -1);
+        }
+        step_s(r, "Real roots need discriminant >= 0; distinct needs > 0; none needs < 0.");
+        return;
+    }
+    {
+        rootlist rl;
+        char var[2];
+        var[0] = (char)letter;
+        var[1] = '\0';
+        if (!solve_for(cond, letter, &rl)) {
+            if (ex_error() && ex_error() != ERR_UNSUP) {
+                fail_err(r);
+                return;
+            }
+            ex_clear_error();
+            if (ex_type(cond) == T_NUM)
+                line_s(r, "This never holds.");
+            else
+                line_s(r, "Cannot solve that condition (too high a degree with letters).");
+            return;
+        }
+        if (new_line(r, &b)) {
+            lb_s(&b, "So:");
+        }
+        print_roots(r, var, &rl);
+        /* the roots of the polynomial for each exact real value found */
+        for (i = 0; i < rl.n && i < 3; i++) {
+            const root *a = &rl.r[i];
+            eref q, sub;
+            rootlist r2;
+            if (a->re_e < 0 || a->im != 0.0 || a->im_e != 0 || cnt > 1)
+                continue;
+            sub = ex_replace(p, ex_param(letter), a->re_e);
+            if (ex_error()) {
+                ex_clear_error();
+                continue;
+            }
+            q = sub;
+            if (solve_roots(q, &r2)) {
+                int k;
+                if (new_line(r, &b)) {
+                    lb_s(&b, var);
+                    lb_s(&b, " = ");
+                    lb_e(&b, a->re_e);
+                    lb_s(&b, ": x = ");
+                    for (k = 0; k < r2.n; k++) {
+                        if (k > 0)
+                            lb_s(&b, ", ");
+                        if (r2.r[k].re_e >= 0 && r2.r[k].im_e == 0)
+                            lb_e(&b, r2.r[k].re_e);
+                        else
+                            lb_root_value(&b, &r2.r[k]);
+                        if (r2.r[k].mult > 1)
+                            lb_s(&b, " (double)");
+                    }
+                }
+            } else {
+                ex_clear_error();
+            }
+        }
+        step_s(r, "Vieta: sum of roots = -b/a, product = c/a. The relation gives an equation in the letter.");
+        step_s(r, "This assumes the leading coefficient is not 0.");
+        step_s(r, "Solve that equation, then check the roots for each value.");
+    }
+}
+
+const char *calc_relation_name(int type) { return rel_describe(type); }
+
+int calc_is_matrix(int op) { return op >= OP_MDET && op <= OP_MEIG; }
+
+static void print_matrix_rows(calc_result *r, const matrix *m)
+{
+    int i, j;
+    for (i = 0; i < m->n; i++) {
+        lb b;
+        if (!new_line(r, &b))
+            return;
+        lb_s(&b, "[ ");
+        for (j = 0; j < m->n; j++) {
+            if (j > 0)
+                lb_s(&b, ",  ");
+            lb_e(&b, m->a[i][j]);
+        }
+        lb_s(&b, " ]");
+    }
+}
+
+void calc_matrix(int op, int n, const char *const *cells, const char *unknown, calc_result *out)
+{
+    matrix m, adj;
+    eref D, fc;
+    int i, j, letter, cnt = 0, uses_x = 0;
+    lb b;
+
+    out->graphable = 0;
+    out->ok = 1;
+    out->nlines = 0;
+    out->nsteps = 0;
+    ex_reset();
+    if (n < 2)
+        n = 2;
+    if (n > MAT_MAX)
+        n = MAT_MAX;
+    m.n = n;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++) {
+            const char *s = cells[i * n + j];
+            m.a[i][j] = (s == 0 || s[0] == '\0') ? 0 : ex_parse(s);
+            if (ex_error()) {
+                fail_err(out);
+                return;
+            }
+        }
+    if (op == OP_MEIG) {
+        eref cp = mat_charpoly(&m);
+        rootlist rl;
+        if (ex_error()) {
+            fail_err(out);
+            return;
+        }
+        line_pre_e(out, "Characteristic polynomial: ", cp);
+        line_s(out, "Eigenvalues (roots of it):");
+        if (solve_roots(cp, &rl)) {
+            print_roots(out, "L", &rl);
+        } else {
+            ex_clear_error();
+            line_s(out, "Cannot solve it with letters in a matrix above 2 x 2.");
+        }
+        step_s(out, "Eigenvalues L solve det(A - L I) = 0.");
+        return;
+    }
+    D = mat_det(&m);
+    if (ex_error()) {
+        fail_err(out);
+        return;
+    }
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++)
+            if (ex_uses_x(m.a[i][j]))
+                uses_x = 1;
+    {
+        int c2 = 0, l2 = 0;
+        l2 = first_param(D, &c2);
+        cnt = c2;
+        letter = letter_of(unknown);
+        if (letter == 0)
+            letter = l2;
+        if (letter == 0 && uses_x)
+            letter = 'x';
+    }
+    line_pre_e(out, "det = ", D);
+    fc = letter != 0 && letter != 'x' ? factor_in_param(D, letter) : -1;
+    if (fc >= 0 && fc != D)
+        line_pre_e(out, "    = ", fc);
+    if (n == 2)
+        step_s(out, "2 x 2: det = ad - bc.");
+    else
+        step_s(out, "Sum over every choice of one entry per row and column, with signs.");
+    if (op == OP_MDET)
+        return;
+    if (op == OP_MSING) {
+        rootlist rl;
+        char var[2];
+        if (D == 0) {
+            line_s(out, "The determinant is 0 whatever the letters are: always singular.");
+            return;
+        }
+        if (letter == 0) {
+            line_s(out, ex_type(D) == T_NUM ? "Not singular (det is not 0)." : "Nothing to solve for.");
+            return;
+        }
+        var[0] = (char)letter;
+        var[1] = '\0';
+        if (!solve_for(D, letter, &rl)) {
+            if (ex_error() && ex_error() != ERR_UNSUP) {
+                fail_err(out);
+                return;
+            }
+            ex_clear_error();
+            line_s(out, ex_type(D) == T_NUM ? "Never singular." : "Cannot solve det = 0 (degree too high with letters).");
+            return;
+        }
+        if (cnt > 1)
+            line_s(out, "With other letters present, the others stay symbols:");
+        if (new_line(out, &b)) {
+            lb_s(&b, "Singular exactly when det = 0, that is:");
+        }
+        print_roots(out, var, &rl);
+        step_s(out, "A square matrix is singular (no inverse) exactly when its determinant is 0.");
+        return;
+    }
+    /* inverse */
+    if (D != 0 && !mat_adjugate(&m, &adj)) {
+        fail_err(out);
+        return;
+    }
+    if (D == 0) {
+        line_s(out, "Singular: there is no inverse.");
+        return;
+    }
+    if (ex_type(D) == T_NUM) {
+        line_s(out, "Inverse:");
+        for (i = 0; i < n; i++)
+            for (j = 0; j < n; j++) {
+                adj.a[i][j] = ex_tidy(ex_div(adj.a[i][j], D));
+                if (ex_error()) {
+                    fail_err(out);
+                    return;
+                }
+            }
+        print_matrix_rows(out, &adj);
+    } else {
+        rootlist rl;
+        if (letter != 0 && solve_for(D, letter, &rl)) {
+            char var[2];
+            var[0] = (char)letter;
+            var[1] = '\0';
+            if (new_line(out, &b)) {
+                lb_s(&b, "No inverse when det = 0:");
+            }
+            print_roots(out, var, &rl);
+        } else {
+            ex_clear_error();
+        }
+        line_pre_e(out, "Inverse = (1/det) times ", D == 0 ? 1 : (eref)1);
+        out->nlines--; /* the label line above is replaced by a plain one */
+        line_s(out, "Inverse = (1/det) times the adjugate:");
+        print_matrix_rows(out, &adj);
+    }
+    step_s(out, "Inverse = adjugate / determinant; the adjugate is the transposed matrix of cofactors.");
+}
+
 const char *calc_op_name(int op)
 {
     static const char *const names[OP_COUNT] = {"Differentiate", "Integrate",   "Definite integral", "Exact value",
                                                 "Stationary pts", "Tangent/normal", "Limit",         "Series",
                                                 "Area",           "Volume of rev.", "Expand",        "Factorise",
-                                                "Partial fractions", "Simplify",    "Evaluate f(a)"};
+                                                "Partial fractions", "Simplify",    "Evaluate f(a)",
+                                                "Solve / roots",  "Roots related", "Determinant", "Inverse",
+                                                "Singular when...", "Eigenvalues"};
     return op >= 0 && op < OP_COUNT ? names[op] : "";
 }
 
@@ -1226,7 +1789,10 @@ int calc_op_inputs(int op)
     case OP_TANGENT:
     case OP_LIMIT:
     case OP_EVAL:
+    case OP_ROOTS:
         return 2;
+    case OP_RELATED:
+        return 2 | 4 | 8;
     case OP_SERIES:
         return 2 | 8;
     default:
@@ -1240,7 +1806,26 @@ void calc_run(int op, const char *expr, const char *expr2, const char *pa, const
     out->ok = 1;
     out->nlines = 0;
     out->nsteps = 0;
+    out->graphable = op != OP_EXACT && op != OP_RELATED && !calc_is_matrix(op);
     ex_reset();
+    if (calc_is_matrix(op)) {
+        fail_msg(out, "Use the matrix screen");
+        return;
+    }
+    if (op == OP_ROOTS || op == OP_RELATED) {
+        if (op == OP_ROOTS) {
+            eref t = ex_parse_eq(expr);
+            if (!ex_error() && first_param(t, 0) != 0)
+                out->graphable = 0;
+            ex_clear_error();
+            op_roots(out, expr, pa);
+        }
+        else
+            op_related(out, expr, pa, pb, n);
+        if (out->nlines == 0)
+            fail_msg(out, ex_error() ? "Cannot do that one" : "No result");
+        return;
+    }
     if (op == OP_EXACT) {
         op_exact(out, expr);
         if (ex_error() && out->nlines == 0)
@@ -1252,6 +1837,8 @@ void calc_run(int op, const char *expr, const char *expr2, const char *pa, const
         fail_err(out);
         return;
     }
+    if (first_param(f, 0) != 0)
+        out->graphable = 0;
     switch (op) {
     case OP_DIFF:
         op_diff(out, f, n);

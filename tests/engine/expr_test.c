@@ -148,6 +148,7 @@ int main(int argc, char **argv)
         }
         n++;
         ex_reset();
+        ex_set_param('k', 1.3);
         f = ex_parse(expr);
         if (ex_error()) {
             printf("PARSE %s (err %d)\n", expr, ex_error());

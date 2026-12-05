@@ -56,7 +56,7 @@ static eref mk(int t, int f, int32_t a, int32_t b)
     n->b = b;
     n->d = 0;
     if (t == T_VAR)
-        n->d = 1;
+        n->d = (uint8_t)(f < 2); /* x and the integrator's variable; parameters are constants */
     else if (t == T_ADD || t == T_MUL || t == T_POW)
         n->d = (uint8_t)(pool[a].d | pool[b].d);
     else if (t == T_FN)
@@ -207,6 +207,11 @@ eref ex_num(int32_t p, int32_t q)
 }
 eref ex_int(int32_t n) { return ex_num(n, 1); }
 eref ex_x(void) { return mk(T_VAR, 0, 0, 0); }
+eref ex_param(int letter) { return mk(T_VAR, 2 + (letter - 'a'), 0, 0); }
+int ex_param_letter(eref e) { return pool[e].t == T_VAR && pool[e].f >= 2 ? 'a' + (pool[e].f - 2) : 0; }
+
+static double g_param[26];
+void ex_set_param(int letter, double v) { g_param[letter - 'a'] = v; }
 eref ex_pi(void) { return mk(T_CONST, C_PI, 0, 0); }
 eref ex_e(void) { return mk(T_CONST, C_E, 0, 0); }
 
@@ -1058,7 +1063,7 @@ double ex_eval(double x)
             val[k] = (double)n->a / (double)n->b;
             break;
         case T_VAR:
-            val[k] = x;
+            val[k] = n->f < 2 ? x : g_param[n->f - 2];
             break;
         case T_CONST:
             val[k] = n->f == C_PI ? MX_PI : 2.71828182845904523536;
@@ -1093,6 +1098,9 @@ int ex_const_value(eref e, double *v)
 void ex_reset(void)
 {
     int i;
+    double z = 0.0;
+    for (i = 0; i < 26; i++)
+        g_param[i] = z / z; /* NaN until a caller sets it */
     for (i = 0; i < HSIZE; i++)
         htab[i] = 0;
     ncount = 0;

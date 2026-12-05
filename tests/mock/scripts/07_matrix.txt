@@ -1,0 +1,20 @@
+# Matrix tool: singular when... for [1 c; 2 4], then back to the grid.
+DOWN*13
+EXE
+TITLE Singular when...
+1 RIGHT c RIGHT 2 RIGHT 4
+SHOT matrix
+EXE
+ROW 0 18E4 det = 4 - 2c
+ROW 1 18E4     = -2(c - 2)
+ROW 3 18E4 c = 2
+SHOT matrix_result
+F1
+TITLE Working
+EXIT
+F6
+TITLE Singular when...
+F2
+SHOT matrix3
+F6
+TITLE Algebra

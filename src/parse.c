@@ -206,16 +206,12 @@ eref ex_parse(const char *s)
                     if (starts_with(s + i, FUNCS[found].name))
                         break;
                 if (found == NFUNCS) {
-                    if (c == 'e') {
-                        if (prev_value)
-                            BINARY('*');
-                        PUSHV(ex_e());
-                        prev_value = 1;
-                        i++;
-                        continue;
-                    }
-                    ex_set_error(ERR_SYNTAX);
-                    return 0;
+                    if (prev_value)
+                        BINARY('*');
+                    PUSHV(c == 'e' ? ex_e() : ex_param((int)c));
+                    prev_value = 1;
+                    i++;
+                    continue;
                 }
                 f = FUNCS[found].fn;
                 len = 0;
@@ -241,6 +237,15 @@ eref ex_parse(const char *s)
             PUSHO('(', 0);
             i++;
             prev_value = 0;
+            continue;
+        }
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            /* any other letter is a parameter, written in lower case */
+            if (prev_value)
+                BINARY('*');
+            PUSHV(ex_param(c >= 'A' && c <= 'Z' ? (int)c + 32 : (int)c));
+            prev_value = 1;
+            i++;
             continue;
         }
         switch (c) {
@@ -321,4 +326,25 @@ eref ex_parse(const char *s)
         return 0;
     }
     return vals[0];
+}
+
+/* "lhs=rhs" parses as lhs - rhs; text without = is just the expression. */
+eref ex_parse_eq(const char *s)
+{
+    char left[64 + 1];
+    int i = 0;
+    while (s != 0 && s[i] != 0 && s[i] != '=' && i < 64) {
+        left[i] = s[i];
+        i++;
+    }
+    left[i] = 0;
+    if (s == 0 || s[i] != '=')
+        return ex_parse(s);
+    {
+        eref l = ex_parse(left), r;
+        if (ex_error())
+            return 0;
+        r = ex_parse(s + i + 1);
+        return ex_error() ? 0 : ex_sub(l, r);
+    }
 }

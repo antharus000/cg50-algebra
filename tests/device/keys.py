@@ -22,6 +22,8 @@ NAMED = {"F1": 30009, "F2": 30010, "F3": 30011, "F4": 30012, "F5": 30013, "F6": 
          "PI": 0xD0, "ROOT": 0x86, "ASIN": 0x91, "ACOS": 0x92}
 CHARS = {".": 0x2E, "-": 0x99, "~": 0x87, "+": 0x89, "/": 0xB9, "|": 0xBB, ",": 0x2C}
 CHARS.update({c: ord(c) for c in "0123456789"})
+CHARS.update({c: ord(c) for c in "abcdefghijklmnopqrstuvwxyz"})
+CHARS["="] = 0x3D
 CHARS.update({"x": 0x78, "e": 0x65, "(": 0x28, ")": 0x29, "^": 0xA8, "*": 0xA9, "i": 0x69, "n": 0x6E, "f": 0x66})
 
 

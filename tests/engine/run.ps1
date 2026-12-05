@@ -26,14 +26,16 @@ if ($LASTEXITCODE -ne 0) { throw 'engine: expr oracle failed' }
 & $Python -I -B (Join-Path $PSScriptRoot 'gen_integ.py') | Add-Content -Encoding ascii $ecases
 if ($LASTEXITCODE -ne 0) { throw 'engine: integ oracle failed' }
 & $Python -I -B (Join-Path $PSScriptRoot 'gen_algebra.py') | Add-Content -Encoding ascii $ecases
+$mcases = Join-Path $OutDir 'matrix_cases.txt'
+& $Python -I -B (Join-Path $PSScriptRoot 'gen_matrix.py') | Set-Content -Encoding ascii $mcases
 if ($LASTEXITCODE -ne 0) { throw 'engine: algebra oracle failed' }
 
 # Engine modules only (no device headers): everything the engine tests link.
-$mods = @('ident', 'mathx', 'expr', 'parse', 'exprint', 'poly', 'integ', 'algebra') | ForEach-Object { "$root\src\$_.c" }
+$mods = @('ident', 'mathx', 'expr', 'parse', 'exprint', 'poly', 'integ', 'algebra', 'solve', 'matrix') | ForEach-Object { "$root\src\$_.c" }
 $mods += @('calc', 'rational', 'bigint') | ForEach-Object { "$root\src\$_.c" }
 $calcCases = Join-Path $PSScriptRoot 'calc_cases.txt'
 foreach ($sign in 'signed', 'unsigned') {
-    foreach ($t in @(@('engine_test', $cases), @('expr_test', $ecases), @('calc_test', $calcCases), @('fuzz_test', $calcCases))) {
+    foreach ($t in @(@('engine_test', $cases), @('expr_test', $ecases), @('calc_test', $calcCases), @('fuzz_test', $calcCases), @('solve_test', (Join-Path $PSScriptRoot 'solve_cases.txt')), @('matrix_test', $mcases))) {
         $exe = Join-Path $OutDir "$($t[0])_$sign.exe"
         $ErrorActionPreference = 'Continue'
         $build = & $Zig cc -target x86-windows-gnu -std=c99 -ffp-contract=off -O1 -g -Wall -Wextra -Werror `

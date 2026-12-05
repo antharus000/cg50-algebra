@@ -50,6 +50,23 @@ int main(int argc, char **argv)
             if (r.ok)
                 ok++;
         }
+        {
+            /* a random matrix with letters, through every matrix tool */
+            const char *cells[16];
+            static char store[16][12];
+            static const char *const ENT[] = {"0", "1", "2", "-3", "c", "2c", "c+1", "c^2", "x", "k", "3-c", "1/2", "pi", "0.5", "(c-1)(c+1)"};
+            int mn = (int)(rnd() % 3) + 2, e;
+            for (e = 0; e < mn * mn; e++) {
+                strcpy(store[e], ENT[rnd() % (sizeof ENT / sizeof ENT[0])]);
+                cells[e] = store[e];
+            }
+            for (op = OP_MDET; op <= OP_MEIG; op++) {
+                calc_matrix(op, mn, cells, (rnd() & 1) ? "c" : "", &r);
+                total++;
+                if (r.ok)
+                    ok++;
+            }
+        }
     }
     printf("fuzz: %d runs, %d produced a result, no trap\n", total, ok);
     return 0;

@@ -167,10 +167,10 @@ static int term_key(eref e)
     n = ex_factors(e, f, 24);
     key = 0;
     for (i = 0; i < n; i++) {
-        if (ex_type(f[i]) == T_VAR) {
+        if (ex_is_x(f[i])) {
             if (12 > key)
                 key = 12;
-        } else if (ex_type(f[i]) == T_POW && ex_type(ex_l(f[i])) == T_VAR && ex_type(ex_r(f[i])) == T_NUM) {
+        } else if (ex_type(f[i]) == T_POW && ex_is_x(ex_l(f[i])) && ex_type(ex_r(f[i])) == T_NUM) {
             double kd = (double)ex_p(ex_r(f[i])) * 12.0 / (double)ex_q(ex_r(f[i]));
             int32_t k = kd > 1000.0 ? 1000 : (kd < -1000.0 ? -1000 : (int32_t)kd);
             if (k > key || key == 0)
@@ -204,7 +204,7 @@ static void expand_item(const item *it)
         }
         break;
     case T_VAR:
-        put_lit(seq, &n, 'x');
+        put_lit(seq, &n, ex_is_x(e) ? 'x' : (char)ex_param_letter(e));
         break;
     case T_CONST:
         if (ex_fnid(e) == C_PI) {

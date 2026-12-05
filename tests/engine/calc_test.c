@@ -1,5 +1,6 @@
 /* Regression: each calc_cases.txt line "op|expr|expr2|a|b|n|expected" must have its expected text in some output line. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "calc.h"
 
@@ -30,7 +31,17 @@ int main(void)
         f[nf++] = p;
         for (; *p && nf < 7; p++) if (*p == '|') { *p = 0; f[nf++] = p + 1; }
         while (nf < 7) f[nf++] = p;
-        calc_run(f[0][0] - 'A', f[1], f[2], f[3], f[4], f[5][0] ? f[5][0] - '0' : 0, &r);
+        if (calc_is_matrix(f[0][0] - 'A')) {
+            /* matrix line: op|cells separated by ;|n|unknown||| expected */
+            const char *cells[16];
+            int nc = 0;
+            char *q = f[1];
+            cells[nc++] = q;
+            for (; *q && nc < 16; q++) if (*q == ';') { *q = 0; cells[nc++] = q + 1; }
+            calc_matrix(f[0][0] - 'A', atoi(f[2]), cells, f[3], &r);
+        } else {
+            calc_run(f[0][0] - 'A', f[1], f[2], f[3], f[4], atoi(f[5]), &r);
+        }
         n++;
         for (i = 0; i < r.nlines && !found; i++) {
             ascii(r.line[i], text);

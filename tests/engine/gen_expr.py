@@ -16,6 +16,8 @@ def leaf():
     r = rng.random()
     if r < 0.45:
         return ('x',)
+    if r < 0.52:
+        return ('k',)
     if r < 0.8:
         return ('n', rng.randint(1, 9))
     if r < 0.88:
@@ -48,6 +50,8 @@ def show(t):
     k = t[0]
     if k == 'x':
         return 'x'
+    if k == 'k':
+        return 'k'
     if k == 'pi':
         return 'pi'
     if k == 'e':
@@ -66,6 +70,8 @@ def ev(t, x):
     k = t[0]
     if k == 'x':
         return x
+    if k == 'k':
+        return 1.3
     if k == 'pi':
         return math.pi
     if k == 'e':

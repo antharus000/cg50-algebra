@@ -1,5 +1,5 @@
 # Exact value from a decimal: 0.7071067812 is root 2 over 2.
-DOWN*10
+DOWN*16
 EXE
 TITLE Exact value
 0.7071067812

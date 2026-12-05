@@ -7,6 +7,7 @@
 #include "gfx.h"
 #include "mathx.h"
 #include "rational.h"
+#include "solve.h"
 
 /*
  * The algebra add-in's screens: a menu of tools, an input form (the expression and the
@@ -47,9 +48,9 @@
 /* ---- The tools ------------------------------------------------------- */
 
 /* Menu order: calculus, then algebra, then numbers. */
-static const int MENU_OPS[] = {OP_DIFF,   OP_INTEG,  OP_DEFINT,  OP_AREA,   OP_VOLUME,
-                               OP_TANGENT, OP_STAT,   OP_LIMIT,   OP_SERIES, OP_EVAL,
-                               OP_EXACT,  OP_EXPAND, OP_FACTOR,  OP_PFRAC,  OP_SIMPLIFY};
+static const int MENU_OPS[] = {OP_DIFF,    OP_INTEG,   OP_DEFINT, OP_AREA,  OP_VOLUME, OP_TANGENT, OP_STAT,
+                               OP_LIMIT,   OP_SERIES,  OP_ROOTS,  OP_RELATED, OP_MDET, OP_MINV,   OP_MSING,
+                               OP_MEIG,    OP_EVAL,    OP_EXACT,  OP_EXPAND, OP_FACTOR, OP_PFRAC, OP_SIMPLIFY};
 #define MENU_COUNT ((int)(sizeof MENU_OPS / sizeof MENU_OPS[0]))
 
 enum { FLD_EXPR, FLD_EXPR2, FLD_A, FLD_B, FLD_N, FLD_COUNT };
@@ -71,7 +72,7 @@ typedef struct {
 
 /* ---- State ----------------------------------------------------------- */
 
-typedef enum { SCR_MENU, SCR_INPUT, SCR_RESULT, SCR_STEPS, SCR_GRAPH } screen_id;
+typedef enum { SCR_MENU, SCR_INPUT, SCR_MATRIX, SCR_RESULT, SCR_STEPS, SCR_GRAPH } screen_id;
 
 static screen_id g_screen;
 static int g_menu_sel;
@@ -83,6 +84,9 @@ static calc_result g_res;
 static int g_scroll_res;
 static int g_scroll_steps;
 static int g_busy; /* a slow step is running: the header says so */
+static field g_cell[16]; /* matrix entries, row * 4 + column; the top left g_mn x g_mn are used */
+static int g_mn = 2;
+static int g_mact;
 static void draw_screen(void);
 
 /* ---- Fields ---------------------------------------------------------- */
@@ -149,6 +153,9 @@ static int field_int(const field *f, int def)
         }
     return any ? v : def;
 }
+
+static const char *const LETTERS[26] = {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+                                        "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"};
 
 /* The text a calculator key types, or 0 if the key types nothing. */
 static const char *key_text(int key)
@@ -236,9 +243,17 @@ static const char *key_text(int key)
     case KEY_CHAR_F:
     case KEY_CHAR_LOWER_F:
         return "f";
+    case KEY_CHAR_EQUAL:
+        return "=";
     default:
-        return 0;
+        break;
     }
+    /* every other letter is a parameter */
+    if (key >= 'A' && key <= 'Z')
+        return LETTERS[key - 'A'];
+    if (key >= 'a' && key <= 'z')
+        return LETTERS[key - 'a'];
+    return 0;
 }
 
 /* Extra inserts on the function keys of the input screen. */
@@ -250,31 +265,37 @@ static int build_form(int op, form_row rows[4])
 {
     int n = 0, in = calc_op_inputs(op);
     rows[n].field = FLD_EXPR;
-    rows[n++].label = op == OP_EXACT ? "decimal" : "f(x) =";
+    rows[n++].label = op == OP_EXACT ? "decimal" : (op == OP_ROOTS ? "equation" : (op == OP_RELATED ? "poly" : "f(x) ="));
     if (in & 1) {
         rows[n].field = FLD_EXPR2;
         rows[n++].label = "g(x) =";
     }
     if (in & 2) {
         rows[n].field = FLD_A;
-        rows[n++].label = (op == OP_DEFINT || op == OP_AREA || op == OP_VOLUME)
+        rows[n++].label = op == OP_ROOTS ? "unknown" : (op == OP_RELATED ? "value" : (op == OP_DEFINT || op == OP_AREA || op == OP_VOLUME)
                               ? "from"
-                              : (op == OP_STAT ? "low" : (op == OP_LIMIT ? "x ->" : (op == OP_SERIES ? "about" : "x =")));
+                              : (op == OP_STAT ? "low" : (op == OP_LIMIT ? "x ->" : (op == OP_SERIES ? "about" : "x ="))));
     }
     if (in & 4) {
         rows[n].field = FLD_B;
-        rows[n++].label = op == OP_STAT ? "high" : "to";
+        rows[n++].label = op == OP_RELATED ? "find" : (op == OP_STAT ? "high" : "to");
     }
     if (in & 8) {
         rows[n].field = FLD_N;
-        rows[n++].label = op == OP_DIFF ? "order" : "terms";
+        rows[n++].label = op == OP_DIFF ? "order" : (op == OP_RELATED ? "relation" : "terms");
     }
     return n;
 }
 
+static void open_matrix(void);
+
 static void open_op(int op)
 {
     g_op = op;
+    if (calc_is_matrix(op)) {
+        open_matrix();
+        return;
+    }
     field_set(&g_field[FLD_EXPR2], "");
     field_set(&g_field[FLD_A], "");
     field_set(&g_field[FLD_B], "");
@@ -303,6 +324,9 @@ static void open_op(int op)
     case OP_TANGENT:
     case OP_EVAL:
         field_set(&g_field[FLD_A], "1");
+        break;
+    case OP_RELATED:
+        field_set(&g_field[FLD_N], "6");
         break;
     default:
         break;
@@ -437,6 +461,14 @@ static void draw_menu(void)
     draw_tabs(tabs);
 }
 
+static int name_len(const char *s)
+{
+    int n = 0;
+    while (s[n] != '\0' && n < BODY_COLS)
+        n++;
+    return n;
+}
+
 static void draw_input(void)
 {
     static const char *const tabs[TAB_COUNT] = {"asin", "acos", "atan", "abs", "e", "inf"};
@@ -468,7 +500,13 @@ static void draw_input(void)
             gfx_rect(cx, y, 2, GFX_CHAR_H, COL_RED);
         }
     }
-    gfx_str(TEXT_X, row_y(HINT_ROW), "EXE calculates. UP/DOWN field. AC clears.", COL_HINT);
+    if (g_op == OP_RELATED) {
+        int type = field_int(&g_field[FLD_N], 6);
+        gfx_text(TEXT_X, row_y(HINT_ROW - 1), calc_relation_name(type), name_len(calc_relation_name(type)), COL_BLUE);
+        gfx_str(TEXT_X, row_y(HINT_ROW), "LEFT/RIGHT on relation: change it", COL_HINT);
+    } else {
+        gfx_str(TEXT_X, row_y(HINT_ROW), "EXE calculates. UP/DOWN field. AC clears.", COL_HINT);
+    }
     draw_tabs(tabs);
 }
 
@@ -483,12 +521,13 @@ static void load_result_doc(void)
 static void draw_result(void)
 {
     static const char *const tabs_ok[TAB_COUNT] = {"STEPS", "GRAPH", 0, 0, 0, "BACK"};
+    static const char *const tabs_nog[TAB_COUNT] = {"STEPS", 0, 0, 0, 0, "BACK"};
     static const char *const tabs_no[TAB_COUNT] = {0, 0, 0, 0, 0, "BACK"};
 
     draw_header(calc_op_name(g_op));
     load_result_doc();
     draw_doc(&g_scroll_res, g_res.ok ? COL_TEXT : COL_RED);
-    draw_tabs(g_res.ok ? tabs_ok : tabs_no);
+    draw_tabs(g_res.ok ? (g_res.graphable ? tabs_ok : tabs_nog) : tabs_no);
 }
 
 static void draw_steps(void)
@@ -555,7 +594,7 @@ static void graph_sample(int fit)
 
     ex_reset();
     g_ncurve = 0;
-    f = ex_parse(g_field[FLD_EXPR].text);
+    f = ex_parse_eq(g_field[FLD_EXPR].text);
     if (ex_error() || g_op == OP_EXACT) {
         return;
     }
@@ -694,6 +733,147 @@ static void draw_graph(void)
     draw_tabs(tabs);
 }
 
+/* ---- Matrix ---------------------------------------------------------- */
+
+static void open_matrix(void)
+{
+    int i;
+    g_active = 0;
+    if (g_mn < 2)
+        g_mn = 2;
+    if (g_mact >= g_mn * 4)
+        g_mact = 0;
+    for (i = 0; i < 16; i++)
+        if (g_cell[i].len == 0 && g_cell[i].text[0] == '\0')
+            field_set(&g_cell[i], "");
+    g_screen = SCR_MATRIX;
+}
+
+static void draw_matrix(void)
+{
+    static const char *const tabs[TAB_COUNT] = {"2x2", "3x3", "4x4", 0, "CLEAR", "BACK"};
+    int n = g_mn, r, c, cw = 368 / n, rh = 26;
+    field *f = &g_cell[g_mact];
+    char label[8];
+    int x0, vis, cx;
+
+    draw_header(calc_op_name(g_op));
+    for (r = 0; r < n; r++)
+        for (c = 0; c < n; c++) {
+            int idx = r * 4 + c, x = 8 + c * cw, y = BODY_Y + 4 + r * rh, cols = (cw - 8) / GFX_CHAR_W, len = g_cell[idx].len;
+            if (idx == g_mact)
+                gfx_rect(x, y, cw - 4, rh - 4, COL_ACTIVE);
+            else
+                gfx_rect(x, y + rh - 5, cw - 4, 1, COL_TRACK);
+            if (len > cols)
+                len = cols;
+            gfx_text(x + 2, y + 3, g_cell[idx].text, len, COL_TEXT);
+        }
+    label[0] = '[';
+    label[1] = (char)('1' + g_mact / 4);
+    label[2] = ',';
+    label[3] = (char)('1' + g_mact % 4);
+    label[4] = ']';
+    label[5] = '\0';
+    gfx_rect(0, row_y(7) + 6, GFX_W, LINE_H + 1, COL_ACTIVE);
+    gfx_str(TEXT_X, row_y(7) + 6, label, COL_HINT);
+    x0 = TEXT_X + 7 * GFX_CHAR_W;
+    field_scroll(f);
+    vis = f->len - f->off;
+    if (vis > FIELD_COLS)
+        vis = FIELD_COLS;
+    gfx_text(x0, row_y(7) + 6, f->text + f->off, vis, COL_TEXT);
+    cx = x0 + (f->cur - f->off) * GFX_CHAR_W;
+    gfx_rect(cx, row_y(7) + 6, 2, GFX_CHAR_H, COL_RED);
+    gfx_str(TEXT_X, row_y(HINT_ROW), "Letters are unknowns. EXE calculates.", COL_HINT);
+    draw_tabs(tabs);
+}
+
+static void run_matrix(void)
+{
+    const char *cells[16];
+    int n = g_mn, r, c;
+    for (r = 0; r < n; r++)
+        for (c = 0; c < n; c++)
+            cells[r * n + c] = g_cell[r * 4 + c].text;
+    g_busy = 1;
+    draw_screen();
+    calc_matrix(g_op, n, cells, "", &g_res);
+    g_busy = 0;
+    g_scroll_res = 0;
+    g_scroll_steps = 0;
+    g_screen = SCR_RESULT;
+}
+
+static void key_matrix(int key)
+{
+    field *f = &g_cell[g_mact];
+    int n = g_mn, row = g_mact / 4, col = g_mact % 4, i;
+    const char *t;
+
+    switch (key) {
+    case KEY_CTRL_UP:
+        if (row > 0)
+            g_mact -= 4;
+        return;
+    case KEY_CTRL_DOWN:
+        if (row < n - 1)
+            g_mact += 4;
+        return;
+    case KEY_CTRL_LEFT:
+        if (f->cur > 0)
+            f->cur--;
+        else if (col > 0) {
+            g_mact--;
+            g_cell[g_mact].cur = g_cell[g_mact].len;
+        }
+        return;
+    case KEY_CTRL_RIGHT:
+        if (f->cur < f->len)
+            f->cur++;
+        else if (col < n - 1) {
+            g_mact++;
+            g_cell[g_mact].cur = 0;
+        } else if (row < n - 1) {
+            g_mact += 4 - col;
+            g_cell[g_mact].cur = 0;
+        }
+        return;
+    case KEY_CTRL_DEL:
+        field_delete(f);
+        return;
+    case KEY_CTRL_AC:
+        field_set(f, "");
+        return;
+    case KEY_CTRL_EXE:
+        run_matrix();
+        return;
+    case KEY_CTRL_EXIT:
+        g_screen = SCR_MENU;
+        return;
+    case KEY_CTRL_F1:
+    case KEY_CTRL_F2:
+    case KEY_CTRL_F3:
+        g_mn = 2 + (key - KEY_CTRL_F1);
+        if (g_mact / 4 >= g_mn || g_mact % 4 >= g_mn)
+            g_mact = 0;
+        return;
+    case KEY_CTRL_F5:
+        for (i = 0; i < 16; i++)
+            field_set(&g_cell[i], "");
+        g_mact = 0;
+        return;
+    case KEY_CTRL_F6:
+        g_screen = SCR_MENU;
+        return;
+    default:
+        break;
+    }
+    t = key_text(key);
+    if (t != 0)
+        field_insert(f, t);
+}
+
 /* ---- Drawing the screen ---------------------------------------------- */
 
 static void draw_screen(void)
@@ -706,6 +886,9 @@ static void draw_screen(void)
         break;
     case SCR_INPUT:
         draw_input();
+        break;
+    case SCR_MATRIX:
+        draw_matrix();
         break;
     case SCR_RESULT:
         draw_result();
@@ -761,6 +944,19 @@ static void key_input(int key)
     field *f = &g_field[rows[g_active].field];
     const char *t;
 
+    if (g_op == OP_RELATED && rows[g_active].field == FLD_N && (key == KEY_CTRL_LEFT || key == KEY_CTRL_RIGHT)) {
+        int type = field_int(f, 6) + (key == KEY_CTRL_RIGHT ? 1 : -1);
+        char txt[4];
+        if (type < 1)
+            type = REL_COUNT;
+        if (type > REL_COUNT)
+            type = 1;
+        txt[0] = type >= 10 ? '1' : (char)('0' + type);
+        txt[1] = type >= 10 ? (char)('0' + type - 10) : '\0';
+        txt[2] = '\0';
+        field_set(f, txt);
+        return;
+    }
     switch (key) {
     case KEY_CTRL_UP:
         g_active = g_active > 0 ? g_active - 1 : n - 1;
@@ -820,14 +1016,14 @@ static void key_result(int key)
         }
         break;
     case KEY_CTRL_F2:
-        if (g_res.ok && g_op != OP_EXACT) {
+        if (g_res.ok && g_res.graphable) {
             graph_reset();
             g_screen = SCR_GRAPH;
         }
         break;
     case KEY_CTRL_EXIT:
     case KEY_CTRL_F6:
-        g_screen = SCR_INPUT;
+        g_screen = calc_is_matrix(g_op) ? SCR_MATRIX : SCR_INPUT;
         break;
     default:
         break;
@@ -918,6 +1114,9 @@ void ui_run(void)
             break;
         case SCR_INPUT:
             key_input(key);
+            break;
+        case SCR_MATRIX:
+            key_matrix(key);
             break;
         case SCR_RESULT:
             key_result(key);

@@ -49,6 +49,10 @@ int ex_has_x(eref e);
 eref ex_num(int32_t p, int32_t q);
 eref ex_int(int32_t n);
 eref ex_x(void);
+/* A parameter: a letter a..z other than x and e, a constant for differentiation and integration. */
+eref ex_param(int letter);
+int ex_param_letter(eref e); /* the letter, or 0 if e is not a parameter */
+void ex_set_param(int letter, double v); /* its value for ex_eval; NaN until set, reset by ex_reset */
 eref ex_pi(void);
 eref ex_e(void);
 eref ex_add(eref a, eref b);
@@ -118,6 +122,7 @@ int ex_print(eref e, char *buf, int cap, int mode);
 
 /* Parse. Returns the root, or sets the error and returns 0. */
 eref ex_parse(const char *s);
+eref ex_parse_eq(const char *s); /* lhs=rhs as lhs - rhs */
 
 /* d/dx. */
 eref ex_diff(eref root);

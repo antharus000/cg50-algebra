@@ -1,0 +1,31 @@
+# Solve / roots, and roots related with a letter.
+DOWN*9
+EXE
+TITLE Solve / roots
+x ^ 2 + 1 = 0
+EXE
+ROW 0 18E4 Roots:
+ROW 1 18E4 x = +-i
+F6
+AC
+x ^ 3 - 2
+EXE
+SHOT roots_cubic
+F6
+EXIT
+DOWN
+EXE
+TITLE Roots related
+AC
+x ^ 2 + k x + 4
+DOWN
+DOWN
+DOWN
+SHOT related
+EXE
+ROW 0 18E4 Roots: a repeated root (equal roots)
+ROW 4 18E4 k = -4
+SHOT related_result
+F6
+LEFT
+TEXT 2 136 - relation
