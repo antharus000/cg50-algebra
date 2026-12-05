@@ -1,0 +1,19 @@
+# The menu: rows, selection, wrap-around, scrolling.
+TITLE Algebra
+ROW 0 18E4 Differentiate
+ROW 1 18E4 Integrate
+ROW 2 18E4 Definite integral
+PIXEL 0 24 DF5F
+SHOT menu
+DOWN*3
+PIXEL 0 72 DF5F
+UP*3
+PIXEL 0 24 DF5F
+
+# Up from the top wraps to the last tool; the list scrolls to keep it in view.
+UP
+PIXEL 0 168 DF5F
+ROW 9 18E4 Simplify
+DOWN
+PIXEL 0 24 DF5F
+ROW 0 18E4 Differentiate

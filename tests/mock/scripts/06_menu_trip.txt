@@ -1,0 +1,18 @@
+# A trip to the OS menu must leave every screen as it was.
+EXE
+x ^ 3 EXE
+MARK
+MENU
+SAME
+F1
+MARK
+MENU
+SAME
+EXIT
+MARK
+MENU
+SAME
+EXIT
+MARK
+MENU
+SAME

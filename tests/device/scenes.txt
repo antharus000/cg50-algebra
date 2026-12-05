@@ -1,0 +1,21 @@
+# Key runs for tests/run_device_tests.ps1, as "name: tokens" (see keys.py). Each must finish
+# on the emulated SH image with no fault, every frame the same as the host build's, and
+# within the limits there. {tags} name the kind of each key for the cost report:
+# list (moving on the menu), calc (a key that computes a result), res (a key on a result
+# screen, or a MENU trip there: it must not recompute), graph keys count as calc (they resample curves),
+# nav (moving between screens), type (typing into a field).
+tour: {list} UP DOWN DOWN DOWN UP*3 {nav} EXE {type} x ^ 2 {calc} EXE {res} DOWN UP MENU {nav} EXIT {list} DOWN {calc} F1 {res} MENU {nav} F6 {list} DOWN {calc} EXE {res} DOWN*3 UP*3 MENU {nav} EXIT
+diff: {nav} EXE {type} x ^ 2 SIN x ) {calc} EXE {nav} F1 DOWN UP EXIT {calc} F2 PLUS MINUS LEFT RIGHT UP DOWN F1 {nav} EXIT F6 {nav} EXIT
+diff3: {nav} EXE {type} x ^ 4 + 3 x ^ 2 {nav} DOWN {type} AC 3 {calc} EXE {res} MENU
+integ: {list} DOWN {nav} EXE {type} x EXPN x ) {calc} EXE {nav} F1 EXIT {calc} F2 {nav} EXIT
+integ2: {list} DOWN {nav} EXE {type} x ^ 2 SIN x ) {calc} EXE {nav} F6 AC {type} ( 3 x + 5 ) / ( ( x + 1 ) ( x + 2 ) ) {calc} EXE {nav} F6 AC {type} 1 / ( x ^ 2 + 2 x + 5 ) {calc} EXE {nav} F6 AC {type} x EXPN x ^ 2 ) {calc} EXE {nav} F6 AC {type} LN x ) {calc} EXE {res} MENU
+integ3: {list} DOWN {nav} EXE {type} SIN x ) ^ 3 {calc} EXE {nav} F6 AC {type} EXPN 2 x ) SIN 3 x ) {calc} EXE {nav} F6 AC {type} x / ROOT x ^ 2 + 1 ) {calc} EXE {nav} F6 AC {type} ( x ^ 3 + 1 ) / ( x ^ 2 - 1 ) {calc} EXE
+defint: {list} DOWN*2 {nav} EXE {type} x EXPN x ) {nav} DOWN {type} 0 {nav} DOWN {type} AC 2 {calc} EXE {res} F1 EXIT
+area: {list} DOWN*3 {nav} EXE {type} x ^ 2 - 1 {nav} DOWN {type} AC ~ 2 {nav} DOWN {type} AC 2 {calc} EXE {nav} F2 EXIT
+volume: {list} DOWN*4 {nav} EXE {type} ROOT x ) {nav} DOWN {type} 0 {nav} DOWN {type} AC 4 {calc} EXE
+tangent: {list} DOWN*5 {nav} EXE {type} x ^ 3 {nav} DOWN {type} AC 2 {calc} EXE
+stat: {list} DOWN*6 {nav} EXE {type} x ^ 3 - 3 x {calc} EXE {nav} F2 EXIT
+limit: {list} DOWN*7 {nav} EXE {type} SIN x ) / x {calc} EXE {nav} F6 {type} AC F6 {calc} EXE
+series: {list} DOWN*8 {nav} EXE {type} LN 1 + x ) {calc} EXE {nav} F1 EXIT
+exact: {list} DOWN*10 {nav} EXE {type} 0.7071067812 {calc} EXE {nav} F6 AC {type} 1.098612289 {calc} EXE {nav} F6 AC {type} 1.618033989 {calc} EXE {nav} F6 AC {type} 0.5235987756 {calc} EXE
+algebra: {list} DOWN*11 {nav} EXE {type} ( x + 1 ) ^ 3 {calc} EXE {nav} F6 EXIT {list} DOWN {nav} EXE {type} x ^ 4 - 1 {calc} EXE {nav} F6 EXIT {list} DOWN {nav} EXE {type} 1 / ( x ( x - 1 ) ) {calc} EXE {nav} F6 EXIT {list} DOWN {nav} EXE {type} ( x ^ 2 - 1 ) / ( x - 1 ) {calc} EXE

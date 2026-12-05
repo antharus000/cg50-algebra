@@ -1,0 +1,22 @@
+# Differentiate x^2 sin(x): type it, calculate, look at the working, go back.
+EXE
+TITLE Differentiate
+TEXT 2 40 - f(x) =
+TEXT 2 72 - order
+TEXT 83 72 - 1
+x^2 SIN x )
+TEXT 83 40 - x^2sin(x)
+EXE
+TITLE Differentiate
+ROW 0 18E4 f'(x) = x² cos(x) + 2x sin(x)
+SHOT diff_result
+F1
+TITLE Working
+ROW 0 18E4 Product rule: u = x², v = sin(x)
+SHOT diff_steps
+EXIT
+TITLE Differentiate
+ROW 0 18E4 f'(x) = x² cos(x) + 2x sin(x)
+F6
+TITLE Differentiate
+TEXT 83 40 - x^2sin(x)

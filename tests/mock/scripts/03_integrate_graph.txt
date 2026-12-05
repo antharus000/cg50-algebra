@@ -1,0 +1,20 @@
+# Integrate x e^x, then the graph of f and F.
+DOWN
+EXE
+TITLE Integrate
+x EXPN x ) EXE
+TITLE Integrate
+ROW 0 18E4 F(x) = x e^x - e^x + C
+F2
+TITLE Graph
+SHOT graph
+RIGHT
+LEFT
+PLUS
+MINUS
+F1
+EXIT
+TITLE Integrate
+EXIT
+EXIT
+TITLE Algebra

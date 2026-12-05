@@ -1,0 +1,23 @@
+# Editing in a field: cursor keys, insert in the middle, DEL, AC, the function keys.
+EXE
+( x + 1 ) ^ 2
+LEFT*2
+2
+DOWN
+TEXT 83 40 - (x+1)2^2
+UP
+DEL
+DOWN
+TEXT 83 40 - (x+1)^2
+UP
+EXE
+ROW 0 18E4 f'(x) = 2x + 2
+F6
+AC
+F1 x )
+DOWN
+TEXT 83 40 - asin(x)
+UP
+DEL*3
+DOWN
+TEXT 83 40 - asin

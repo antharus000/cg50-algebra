@@ -1,0 +1,15 @@
+# Exact value from a decimal: 0.7071067812 is root 2 over 2.
+DOWN*10
+EXE
+TITLE Exact value
+0.7071067812
+EXE
+ROW 0 18E4 Decimal: 0.7071067812
+ROW 1 18E4 Exact:   √2/2
+ROW 2 18E4 Check:   0.7071067812
+SHOT exact
+F6
+AC
+1.098612289
+EXE
+ROW 1 18E4 Exact:   ln(3)
