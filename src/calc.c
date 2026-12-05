@@ -226,15 +226,116 @@ static int root_scan(double lo, double hi, double *roots, int max)
     return n;
 }
 
-/* The compiled function is finite on a coarse grid of the open interval (no pole inside). */
+/* One scratch grid of |f| values, shared by the scans below (they never run together). */
+static double g_grid[401];
+
+/*
+ * Zeros that touch the axis without crossing (a double root, like x^2 for f' of x^3):
+ * local minima of |f| on the grid that refine to ~0. Appends to roots, keeps them sorted.
+ */
+static int touch_roots(double lo, double hi, double *roots, int n, int max)
+{
+    enum { N = 400 };
+    double *av = g_grid;
+    double h = (hi - lo) / (double)N, top = 0.0;
+    int i, j;
+
+    for (i = 0; i <= N; i++) {
+        double v = ex_eval(lo + h * (double)i);
+        av[i] = finite(v) ? (v < 0.0 ? -v : v) : 1e300;
+        if (av[i] < 1e299 && av[i] > top)
+            top = av[i];
+    }
+    for (i = 1; i < N && n < max; i++) {
+        double a, b, best;
+        int k, dup = 0;
+        if (!(av[i] <= av[i - 1] && av[i] <= av[i + 1]) || av[i] > 0.05 * top)
+            continue;
+        a = lo + h * (double)(i - 1);
+        b = lo + h * (double)(i + 1);
+        for (k = 0; k < 80; k++) {
+            double m1 = a + (b - a) / 3.0, m2 = b - (b - a) / 3.0;
+            if (mx_fabs(ex_eval(m1)) < mx_fabs(ex_eval(m2)))
+                b = m2;
+            else
+                a = m1;
+        }
+        best = 0.5 * (a + b);
+        if (mx_fabs(ex_eval(best)) > 1e-9 * (1.0 + top))
+            continue;
+        for (j = 0; j < n; j++)
+            if (mx_fabs(roots[j] - best) < 2.0 * h)
+                dup = 1;
+        if (dup)
+            continue;
+        roots[n++] = best;
+    }
+    for (i = 1; i < n; i++) {
+        double v = roots[i];
+        for (j = i - 1; j >= 0 && roots[j] > v; j--)
+            roots[j + 1] = roots[j];
+        roots[j + 1] = v;
+    }
+    return n;
+}
+
+/*
+ * No pole inside (a, b): the compiled function is finite on a grid, and around every local
+ * maximum of |f| on the grid (a pole sits between grid points) a refined search for the top
+ * of |f| stays below 1e9. Endpoints may be singular (improper but fine for the callers).
+ */
 static int no_pole(double a, double b)
 {
-    int i;
-    for (i = 1; i < 120; i++) {
-        double v = ex_eval(a + (b - a) * (double)i / 120.0);
-        if (!finite(v) || v > 1e9 || v < -1e9)
+    enum { N = 400 };
+    double *av = g_grid;
+    double h = (b - a) / (double)N;
+    int i, tried = 0;
+
+    for (i = 1; i < N; i++) {
+        double v = ex_eval(a + h * (double)i);
+        if (!finite(v))
             return 0;
+        av[i] = v < 0.0 ? -v : v;
     }
+    av[0] = av[1];
+    av[N] = av[N - 1];
+    for (i = 1; i < N && tried < 24; i++) {
+        double lo, hi;
+        int k;
+        if (!(av[i] >= av[i - 1] && av[i] >= av[i + 1]) || av[i] < 1e-3)
+            continue;
+        tried++;
+        lo = a + h * (double)(i - 1);
+        hi = a + h * (double)(i + 1);
+        for (k = 0; k < 80; k++) {
+            double m1 = lo + (hi - lo) / 3.0, m2 = hi - (hi - lo) / 3.0, f1 = ex_eval(m1), f2 = ex_eval(m2);
+            if (!finite(f1) || !finite(f2))
+                return 0;
+            if (mx_fabs(f1) > 1e9 || mx_fabs(f2) > 1e9)
+                return 0;
+            if (mx_fabs(f1) < mx_fabs(f2))
+                lo = m1;
+            else
+                hi = m2;
+        }
+    }
+    return 1;
+}
+
+/* Simpson with n = 400 and 800 that must agree, and finite, moderate end values. */
+static int simpson_ok(double a, double b, double *v)
+{
+    double fa = ex_eval(a), fb = ex_eval(b), s1, s2, d;
+    if (!finite(fa) || !finite(fb) || mx_fabs(fa) > 1e9 || mx_fabs(fb) > 1e9)
+        return 0;
+    s1 = simpson(a, b, 400);
+    s2 = simpson(a, b, 800);
+    d = s1 - s2;
+    if (d < 0.0)
+        d = -d;
+    if (!finite(s2) || d > 1e-5 * (1.0 + mx_fabs(s2)))
+        return 0;
+    *v = s2;
     return 1;
 }
 
@@ -418,9 +519,8 @@ static int definite(calc_result *r, eref f, eref A, eref B, double a, double b, 
         if (ex_error() == ERR_UNSUP) {
             ex_clear_error();
             ex_compile(f);
-            *value = simpson(a, b, 400);
-            if (!finite(*value)) {
-                fail_msg(r, "Improper integral: not defined at a limit");
+            if (!simpson_ok(a, b, value)) {
+                fail_msg(r, "No closed form, and the numerical estimate is not reliable");
                 return 0;
             }
             line_s(r, "No closed form: numerical value");
@@ -440,9 +540,8 @@ static int definite(calc_result *r, eref f, eref A, eref B, double a, double b, 
     if (ex_error()) {
         ex_clear_error();
         ex_compile(f);
-        *value = simpson(a, b, 400);
-        if (!finite(*value)) {
-            fail_msg(r, "Improper integral: not defined at a limit");
+        if (!simpson_ok(a, b, value)) {
+            fail_msg(r, "Limits do not evaluate, and the numerical estimate is not reliable");
             return 0;
         }
         line_s(r, "Limits do not evaluate exactly: numerical value");
@@ -516,7 +615,8 @@ static int parse_decimal(const char *s, double *v)
         if (*s == '-' || *s == '+')
             exneg = *s++ == '-';
         for (; *s >= '0' && *s <= '9'; s++)
-            ex = ex * 10 + (*s - '0');
+            if (ex < 1000)
+                ex = ex * 10 + (*s - '0');
         if (ex > 300)
             return 0;
     }
@@ -551,8 +651,25 @@ static void op_exact(calc_result *r, const char *text)
     }
     if (digits < 3)
         digits = 3;
-    line_pre_d(r, "Decimal: ", v);
-    if (ident_find(v, digits, &id)) {
+    {
+        /* half a unit of the last typed decimal, so 0.501 is not taken for 1/2 */
+        int places = 0, seen = 0;
+        double tol = 0.5;
+        for (p = text; *p != 0 && *p != 'E' && *p != 'e'; p++) {
+            if (*p == '.')
+                seen = 1;
+            else if (seen && *p >= '0' && *p <= '9')
+                places++;
+        }
+        while (places-- > 0)
+            tol *= 0.1;
+        if (!seen)
+            tol = -1.0; /* no point typed: the relative default */
+        line_pre_d(r, "Decimal: ", v);
+        if (!ident_find_tol(v, digits, tol * 1.0000001, &id))
+            id.kind = ID_NONE;
+    }
+    if (id.kind != ID_NONE) {
         eref x = id_expr(&id);
         if (new_line(r, &b)) {
             lb_s(&b, "Exact:   ");
@@ -570,7 +687,7 @@ static void op_exact(calc_result *r, const char *text)
 
 static void op_stat(calc_result *r, eref f, const char *pa, const char *pb)
 {
-    double lo = -10.0, hi = 10.0, roots[8], dummy;
+    double lo = -10.0, hi = 10.0, roots[6], dummy;
     eref fp, fpp, ep;
     int n, i;
 
@@ -604,13 +721,14 @@ static void op_stat(calc_result *r, eref f, const char *pa, const char *pb)
         }
     }
     ex_compile(fp);
-    n = root_scan(lo, hi, roots, 8);
+    n = root_scan(lo, hi, roots, 5);
+    n = touch_roots(lo, hi, roots, n, 5);
     if (n == 0) {
         line_s(r, "No stationary points in the window.");
         return;
     }
     for (i = 0; i < n; i++) {
-        double x = roots[i], y, s2;
+        double x = mx_fabs(roots[i]) < 1e-9 ? 0.0 : roots[i], y, s2;
         const char *kind;
         ident id;
         lb b;
@@ -643,6 +761,8 @@ static void op_stat(calc_result *r, eref f, const char *pa, const char *pb)
             lb_s(&b, kind);
         }
     }
+    if (n >= 5)
+        line_s(r, "(at most 5 points shown: narrow the window to see others)");
     step_s(r, "Solve f'(x) = 0 (found by scanning the window), then check the sign of f''.");
     step_s(r, "f'' > 0: minimum. f'' < 0: maximum.");
 }
@@ -710,6 +830,16 @@ static void op_eval(calc_result *r, eref f, const char *pa)
     line_pre_d(r, "     = ", v);
 }
 
+/* Both sides of a agree with the exact value v (so sqrt(x) at 0 is not "continuous"). */
+static int two_sided_ok(eref f, double a, double v)
+{
+    double l, rr, tol = 1e-3 * (1.0 + mx_fabs(v));
+    ex_compile(f);
+    l = ex_eval(a - 1e-6);
+    rr = ex_eval(a + 1e-6);
+    return finite(l) && finite(rr) && mx_fabs(l - v) <= tol && mx_fabs(rr - v) <= tol;
+}
+
 static void op_limit(calc_result *r, eref f, const char *pa)
 {
     double a = 0.0, v;
@@ -738,7 +868,7 @@ static void op_limit(calc_result *r, eref f, const char *pa)
                     break;
                 if (!ex_is_zero(dv)) {
                     eref val = ex_div(nv, dv);
-                    if (!ex_error() && ex_const_value(val, &v)) {
+                    if (!ex_error() && ex_const_value(val, &v) && two_sided_ok(f, a, v)) {
                         if (new_line(r, &b)) {
                             lb_s(&b, "limit = ");
                             lb_e(&b, val);
@@ -779,7 +909,19 @@ static void op_limit(calc_result *r, eref f, const char *pa)
             fail_msg(r, "Limit does not exist (undefined nearby)");
             return;
         }
-        if (mx_fabs(lv[2]) > 1e5 || mx_fabs(rv[2]) > 1e5) {
+        if (inf) {
+            /* at large |x| the three samples must settle, or grow steadily, to mean anything */
+            double a0 = lv[0], a1 = lv[1], a2 = lv[2], d1 = mx_fabs(a1 - a0), d2 = mx_fabs(a2 - a1);
+            double m0 = mx_fabs(a0), m1 = mx_fabs(a1), m2 = mx_fabs(a2);
+            if (m2 > 2.0 && m2 > m1 && m1 > m0 && (a0 > 0.0) == (a2 > 0.0) && d2 >= 0.5 * d1) {
+                line_s(r, a2 > 0.0 ? "limit = +infinity" : "limit = -infinity");
+                return;
+            }
+            if (!(d2 <= 2e-3 * (1.0 + m2) && d2 <= d1)) {
+                line_s(r, "No limit: the values do not settle as x grows.");
+                return;
+            }
+        } else if (mx_fabs(lv[2]) > 1e5 || mx_fabs(rv[2]) > 1e5) {
             if (!inf && ((lv[2] > 0.0) != (rv[2] > 0.0))) {
                 line_s(r, "Does not exist: one side goes to +infinity, the other to -infinity.");
             } else {
@@ -929,7 +1071,11 @@ static void op_area(calc_result *r, eref f, const char *expr2, const char *pa, c
         ex_clear_error();
         ex_compile(h);
         for (i = 0; i + 1 < np; i++) {
-            double s = simpson(pts[i], pts[i + 1], 200);
+            double s;
+            if (!simpson_ok(pts[i], pts[i + 1], &s)) {
+                fail_msg(r, "No closed form, and the numerical estimate is not reliable");
+                return;
+            }
             total += s < 0.0 ? -s : s;
         }
         if (!finite(total)) {
@@ -989,7 +1135,7 @@ static void op_volume(calc_result *r, eref f, const char *pa, const char *pb)
         return;
     }
     g = ex_powi(f, 2);
-    ex_compile(g);
+    ex_compile(f);
     if (!no_pole(a, b)) {
         fail_msg(r, "Improper: undefined or unbounded on the interval");
         return;
@@ -998,11 +1144,11 @@ static void op_volume(calc_result *r, eref f, const char *pa, const char *pb)
     if (ex_error()) {
         ex_clear_error();
         ex_compile(g);
-        v = MX_PI * simpson(a, b, 400);
-        if (!finite(v)) {
-            fail_msg(r, "Improper: not defined at a limit");
+        if (!simpson_ok(a, b, &v)) {
+            fail_msg(r, "No closed form, and the numerical estimate is not reliable");
             return;
         }
+        v *= MX_PI;
         line_s(r, "No closed form: numerical volume");
         line_pre_d(r, "V = ", v);
         return;

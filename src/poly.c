@@ -315,6 +315,10 @@ int poly_pfrac(const poly *n, const poly *d, pfrac *out)
         return 0;
     out->has_quad = out->fac.rest.deg == 2;
     out->nA = 0;
+    for (i = 0; i < POLYN; i++) {
+        out->ap[i] = 0;
+        out->aq[i] = 1;
+    }
     out->bp = out->cp = 0;
     out->bq = out->cq = 1;
     if (poly_is_zero(&rem))

@@ -875,11 +875,15 @@ static void key_graph(int key)
         break;
     }
     case KEY_CHAR_PLUS:
+        if (w < 1e-6)
+            break;
         g_x0 = c - 0.25 * w;
         g_x1 = c + 0.25 * w;
         graph_resample(1);
         break;
     case KEY_CHAR_MINUS:
+        if (w > 1e6)
+            break;
         g_x0 = c - w;
         g_x1 = c + w;
         graph_resample(1);

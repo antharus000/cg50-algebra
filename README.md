@@ -44,7 +44,7 @@ EXE calculates, EXIT goes back. On the graph: arrows pan, + and - zoom, F1 reset
 * Recursion: the engine has none except two guarded places: `ex_mul` and `ex_pow` call each
   other at most 6 levels deep, and the integrator recurses at most 9 levels. Peak stack on the
   emulated device is under 8 KB.
-* RAM is about 39 KB of the 48 KB allowed (`.bss`); no malloc, no libm, no libc members.
+* RAM is about 43 KB of the 48 KB allowed (`.bss`); no malloc, no libm, no libc members.
 
 ## Limits
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File tests\run_device_tests.ps1
 * `tests/engine/run.ps1`: the C engine on the host (UBSan, signed and unsigned char) against Python
   oracles: 560 exact-value cases, 400 random expressions (parse, print and re-parse, evaluate,
   differentiate, expand), 85 integrals (each antiderivative differentiated back and compared),
-  95 algebra cases, 56 tool-level regressions, and a fuzz of more than 35 000 hostile inputs.
+  95 algebra cases, 74 tool-level regressions, and a fuzz of more than 35 000 hostile inputs.
 * `tests/mock/run.ps1`: the real UI on key scripts against a mock of the OS.
 * `tests/run_device_tests.ps1`: the linked image on an SH-4A emulator, frame by frame against
   the host build, with the RAM, stack and MAC checks.

@@ -240,8 +240,8 @@ static eref inv_sqrt_quad(eref base)
 
 static eref exp_trig(eref g)
 {
-    eref fac[4], a, b, u1, u2, den, e1, e2;
-    int nf = ex_factors(g, fac, 4), f2;
+    eref fac[24], a, b, u1, u2, den, e1, e2;
+    int nf = ex_factors(g, fac, 24), f2;
     if (nf != 2)
         return -1;
     if (ex_type(fac[0]) == T_FN && ex_fnid(fac[0]) == F_EXP) {

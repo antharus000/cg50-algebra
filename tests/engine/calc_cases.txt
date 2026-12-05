@@ -51,6 +51,24 @@ N|(x^2-1)/(x-1)|||||= x + 1
 O|x^2+1||2||f(a) = 5
 A|(((((((x+1)^2)^2)^2)^2)^2)^2)||||1|
 A|1+||||1|Syntax error
-C|ln(x)||0|1||Improper
+C|ln(x)||0|1||not reliable
 C|1/sqrt(x)||0|4||= 4
 C|1/x^2||-1|1||Improper
+B|(x^2-1)/(x-1)|||||x^2/2 + x
+B|(x^3-x)/(x+1)|||||x^3/3 - x^2/2
+C|1/(7x-1)||0|1||Improper
+C|tan(x)||0|2||Improper
+C|1/(7x-1)^2||0|1||Improper
+C|1/cos(x)||0|pi/2||Improper
+G|sin(x)||inf||No limit
+G|cos(x)||inf||No limit
+G|ln(x)||inf||+infinity
+G|x sin(x)||inf||No limit
+G|sqrt(x+1)-sqrt(x)||inf||limit
+G|sqrt(x)||0||does not exist
+O|x^100||1||f(a) = 1
+E|x^3||-3|4||x = 0
+D|0.501||||No simple
+D|1E4294967301||||Type a decimal
+J|sqrt(x)||-1|4||Improper
+C|x^65||0|1||= 1/66

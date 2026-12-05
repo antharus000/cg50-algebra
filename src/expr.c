@@ -160,6 +160,16 @@ static void q_powi(int32_t p, int32_t q, int32_t n, int32_t *rp, int32_t *rq)
             q = -q;
         }
     }
+    if (q == 1 && (p == 1 || p == -1)) {
+        *rp = (p == -1 && (n & 1)) ? -1 : 1;
+        *rq = 1;
+        return;
+    }
+    if (p == 0) {
+        *rp = 0;
+        *rq = 1;
+        return;
+    }
     if (n > 60) {
         ex_set_error(ERR_OVF);
         *rp = 0;

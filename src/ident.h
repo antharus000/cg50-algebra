@@ -27,6 +27,10 @@ typedef struct {
 /* Fills *out and returns 1, or sets kind = ID_NONE and returns 0. digits is clamped to 3..12. */
 int ident_find(double v, int digits, ident *out);
 
+/* The same with an absolute tolerance (half a unit of the last typed decimal) instead of the
+ * worst-case relative one; abs_tol <= 0 falls back to ident_find's. */
+int ident_find_tol(double v, int digits, double abs_tol, ident *out);
+
 /* The form's value as a double. */
 double ident_value(const ident *id);
 

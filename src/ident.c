@@ -126,6 +126,11 @@ static void try_scaled(ident *best, int kind, int32_t n, double v, double k, dou
 
 int ident_find(double v, int digits, ident *out)
 {
+    return ident_find_tol(v, digits, -1.0, out);
+}
+
+int ident_find_tol(double v, int digits, double abs_tol, ident *out)
+{
     ident best;
     double tol_rel, av, v2;
     int limit;
@@ -157,6 +162,8 @@ int ident_find(double v, int digits, ident *out)
             t *= 0.1;
         tol_rel = t;
     }
+    if (abs_tol > 0.0)
+        tol_rel = abs_tol / av;
 
     /* Rational. */
     if (best_rat(v, 1000, tol_rel * av, &p, &q) && p != 0) {
